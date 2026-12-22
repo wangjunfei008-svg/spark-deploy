@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=SparkDeploy
+GenericName=DGX Spark AI Deployment Console
+Comment=NVIDIA DGX Spark (GB10 / 128GB UMA) 高性能部署、诊断与备份控制台
+Exec=__INSTALL_DIR__/scripts/spark-launch-app.sh
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Development;System;Science;
+StartupNotify=true

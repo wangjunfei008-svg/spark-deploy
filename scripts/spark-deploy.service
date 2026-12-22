@@ -1,0 +1,18 @@
+[Unit]
+Description=SparkDeploy - NVIDIA DGX Spark High-Performance Deployment & Control Plane
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__INSTALL_DIR__
+Environment="SPARK_DEPLOY_HOST=0.0.0.0"
+Environment="SPARK_DEPLOY_PORT=8888"
+Environment="SPARK_DEPLOY_MODE=auto"
+ExecStart=__INSTALL_DIR__/.venv/bin/sparkctl serve --host 0.0.0.0 --port 8888
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
