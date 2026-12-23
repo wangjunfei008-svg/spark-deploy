@@ -16,6 +16,8 @@ VLLM_MODELS: list[ModelOption] = [
         label="Qwen3 Coder 30B-A3B (FP8 · MoE)",
         architecture="MoE",
         quantization="FP8",
+        category="coding",
+        est_load_time="~35s",
         est_memory_gib=42.0,
         est_decode_tps="42–46 tok/s",
         est_prefill_tps="~1,890 tok/s",
@@ -27,6 +29,8 @@ VLLM_MODELS: list[ModelOption] = [
         label="Qwen3.5 122B-A10B (NVFP4 · MoE)",
         architecture="MoE",
         quantization="NVFP4",
+        category="flagship",
+        est_load_time="~1m20s",
         est_memory_gib=78.0,
         est_decode_tps="42–48 tok/s",
         est_prefill_tps="~1,650 tok/s",
@@ -38,6 +42,8 @@ VLLM_MODELS: list[ModelOption] = [
         label="gpt-oss-120b (NVFP4 · MoE)",
         architecture="MoE",
         quantization="NVFP4",
+        category="flagship",
+        est_load_time="~1m15s",
         est_memory_gib=74.0,
         est_decode_tps="48–52 tok/s",
         est_prefill_tps="~1,720 tok/s",
@@ -49,17 +55,21 @@ VLLM_MODELS: list[ModelOption] = [
         label="gpt-oss-20b (FP8 · MoE)",
         architecture="MoE",
         quantization="FP8",
+        category="fastest",
+        est_load_time="~22s",
         est_memory_gib=24.0,
         est_decode_tps="65–70 tok/s",
         est_prefill_tps="~2,150 tok/s",
         recommended=False,
-        note="超低延迟轻量模型，可留出充裕统一内存用于其他轻量任务。",
+        note="超低延迟极速模型，可留出充裕统一内存用于其他轻量任务。",
     ),
     ModelOption(
         id="meta-llama/Llama-3.3-70B-Instruct-FP8",
         label="Llama 3.3 70B (FP8 · Dense)",
         architecture="Dense",
         quantization="FP8",
+        category="batch",
+        est_load_time="~1m30s",
         est_memory_gib=82.0,
         est_decode_tps="2.5–5 tok/s",
         est_prefill_tps="~1,100 tok/s",
@@ -72,8 +82,8 @@ VLLM_MODELS: list[ModelOption] = [
 def get_presets(config: SparkConfig, profile: HardwareProfile | None = None) -> list[PresetDefinition]:
     safe_budget = profile.memory.safe_ai_budget_gib if profile else 101.6
     total_mem = profile.memory.total_gib if profile else 121.63
-    # Keep GPU util safely under 0.78 on 121.6 GiB UMA to avoid Zombie Freezes
-    rec_gpu_util = round(min(0.75, max(0.45, (safe_budget - 12.0) / max(1.0, total_mem))), 2)
+    # Keep GPU util safely under 0.72 on 121.6 GiB UMA to avoid Zombie Freezes
+    rec_gpu_util = round(min(0.68, max(0.45, (safe_budget - 18.0) / max(1.0, total_mem))), 2)
 
     models_dir = config.settings.models_dir or str(config.models_dir)
     data_root = config.settings.data_root or str(config.data_dir)
@@ -86,7 +96,7 @@ def get_presets(config: SparkConfig, profile: HardwareProfile | None = None) -> 
             subtitle="vLLM (ARM64 SM_121) + Open WebUI",
             description="面向 DGX Spark GB10 优化的 OpenAI 兼容推理引擎与局域网 Web 对话界面，优先推荐 MoE + NVFP4/FP8 模型发挥 128GB 统一内存与高 Prefill 算力。",
             components=["vLLM (NGC ARM64)", "Open WebUI"],
-            image_notes="默认使用 NVIDIA NGC ARM64 CUDA 13 镜像（nvcr.io/nvidia/vllm:26.01-py3），支持自定义替换为社区镜像。",
+            image_notes="默认使用 NVIDIA NGC ARM64 CUDA 13 镜像（nvcr.io/nvidia/vllm:26.01-py3），内置 SM_121 FlashInfer / Marlin / fastsafetensors 优化。",
             default_ports={"vllm": 8000, "webui": 3000},
             default_memory_gib=42.0,
             default_config={
@@ -96,10 +106,14 @@ def get_presets(config: SparkConfig, profile: HardwareProfile | None = None) -> 
                 "quantization": "auto",
                 "gpu_memory_utilization": rec_gpu_util,
                 "max_model_len": 32768,
+                "max_num_seqs": 8,
+                "load_format": "fastsafetensors",
+                "attention_backend": "FLASHINFER",
+                "nvfp4_gemm_backend": "marlin",
+                "flashinfer_moe_backend": "latency",
                 "vllm_port": 8000,
                 "webui_port": 3000,
                 "enable_prefix_caching": True,
-                "enable_chunked_prefill": True,
                 "hf_mirror_mode": config.settings.hf_mirror_mode,
                 "hf_token": "",
                 "models_dir": models_dir,
@@ -107,10 +121,10 @@ def get_presets(config: SparkConfig, profile: HardwareProfile | None = None) -> 
             },
             recommended_models=VLLM_MODELS,
             spark_optimizations=[
-                f"自动按 UMA 安全上限计算 gpu-memory-utilization={rec_gpu_util}（封顶 ≤ 0.78，规避 0.85+ 引发的整机假死）",
-                "默认开启 Prefix Caching 与 Chunked Prefill，最大化 GB10 ~1,900 tok/s Prefill 吞吐",
+                f"自动按 UMA 安全上限计算 gpu-memory-utilization={rec_gpu_util}，并将 --max-num-seqs 设为 8 减少无谓 KV Cache 预占",
+                "默认启用 --load-format fastsafetensors，大模型分片权重加载提速 4–7×",
+                "针对 SM_121 显式配置 FLASHINFER + Marlin NVFP4 + latency MoE 后端，规避 CUTLASS/FlashAttn 崩溃",
                 "默认推荐 MoE + NVFP4/FP8 模型，绕开 273 GB/s 带宽对 Dense 70B 的物理限制",
-                "内置 HuggingFace 官方源 / HF-Mirror / ModelScope 一键切换",
             ],
         ),
         PresetDefinition(
@@ -191,7 +205,7 @@ def estimate_memory_gib(preset: PresetDefinition, merged_config: dict[str, Any],
             if opt.id == model_id:
                 model_est = opt.est_memory_gib
                 break
-        util = float(merged_config.get("gpu_memory_utilization", 0.7))
+        util = float(merged_config.get("gpu_memory_utilization", 0.68))
         util_est = round(total_mem_gib * min(0.85, max(0.2, util)), 1)
         return round(max(model_est, min(util_est, total_mem_gib * 0.82)), 1)
 
@@ -235,8 +249,10 @@ def render_compose_yaml(
         webui_port = int(cfg.get("webui_port", 3000))
         ports = {"vllm": vllm_port, "webui": webui_port}
 
-        gpu_util = min(0.82, max(0.25, float(cfg.get("gpu_memory_utilization", 0.72))))
+        gpu_util = min(0.82, max(0.25, float(cfg.get("gpu_memory_utilization", 0.68))))
         max_len = int(cfg.get("max_model_len", 32768))
+        max_num_seqs = int(cfg.get("max_num_seqs", 8))
+        load_format = str(cfg.get("load_format", "fastsafetensors"))
         model_id = str(cfg.get("model_id", "Qwen/Qwen3-Coder-30B-A3B-Instruct-FP8"))
 
         cmd = [
@@ -251,18 +267,23 @@ def render_compose_yaml(
             str(gpu_util),
             "--max-model-len",
             str(max_len),
+            "--max-num-seqs",
+            str(max_num_seqs),
         ]
+        if load_format and load_format != "auto":
+            cmd.extend(["--load-format", load_format])
         quant = str(cfg.get("quantization", "auto"))
         if quant and quant != "auto":
             cmd.extend(["--quantization", quant])
         if cfg.get("enable_prefix_caching", True):
             cmd.append("--enable-prefix-caching")
-        if cfg.get("enable_chunked_prefill", True):
-            cmd.append("--enable-chunked-prefill")
 
         env = {
             "HF_HOME": "/models/huggingface",
             "CUDA_CACHE_MAXSIZE": "4294967296",
+            "VLLM_ATTENTION_BACKEND": str(cfg.get("attention_backend", "FLASHINFER")),
+            "VLLM_NVFP4_GEMM_BACKEND": str(cfg.get("nvfp4_gemm_backend", "marlin")),
+            "VLLM_FLASHINFER_MOE_BACKEND": str(cfg.get("flashinfer_moe_backend", "latency")),
             **_hf_env(str(cfg.get("hf_mirror_mode", "official")), str(cfg.get("hf_token", ""))),
         }
 

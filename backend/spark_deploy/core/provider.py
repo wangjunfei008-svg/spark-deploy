@@ -324,6 +324,14 @@ class RealSparkProvider(HardwareProvider):
                 except Exception:
                     pass
 
+        tailscale_active = False
+        tailscale_ip = ""
+        if shutil.which("tailscale"):
+            rc_ts, out_ts, _ = _run_cmd(["tailscale", "ip", "-4"], timeout=3)
+            if rc_ts == 0 and out_ts:
+                tailscale_ip = out_ts.splitlines()[0].strip()
+                tailscale_active = bool(tailscale_ip)
+
         user = getpass.getuser()
         return NetworkProfile(
             hostname=hostname,
@@ -338,6 +346,10 @@ class RealSparkProvider(HardwareProvider):
             dgx_dashboard_url=f"http://{lan_ip}:{dgx_dashboard_port}",
             connectx7_detected=connectx7,
             connectx7_link_up=cx_link_up,
+            tailscale_active=tailscale_active,
+            tailscale_ip=tailscale_ip,
+            tailscale_web_url=f"http://{tailscale_ip}:{web_port}" if tailscale_active else "",
+            tailscale_ssh_command=f"ssh {user}@{tailscale_ip}" if tailscale_active else "",
         )
 
     def _detect_runtime(self) -> RuntimeEnvProfile:
@@ -657,6 +669,10 @@ class MockSparkProvider(HardwareProvider):
                 dgx_dashboard_url=f"http://{lan_ip}:{dgx_dashboard_port}",
                 connectx7_detected=True,
                 connectx7_link_up=False,
+                tailscale_active=True,
+                tailscale_ip="100.96.42.18",
+                tailscale_web_url=f"http://100.96.42.18:{web_port}",
+                tailscale_ssh_command=f"ssh {user}@100.96.42.18",
             ),
             runtime=RuntimeEnvProfile(
                 os_name="NVIDIA DGX OS 7.4 (Ubuntu 24.04.5 LTS aarch64)",

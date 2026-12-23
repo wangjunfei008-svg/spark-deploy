@@ -64,6 +64,10 @@ class NetworkProfile(BaseModel):
     dgx_dashboard_url: str = ""
     connectx7_detected: bool = False
     connectx7_link_up: bool = False
+    tailscale_active: bool = False
+    tailscale_ip: str = ""
+    tailscale_web_url: str = ""
+    tailscale_ssh_command: str = ""
 
 
 class RuntimeEnvProfile(BaseModel):
@@ -96,6 +100,8 @@ class ModelOption(BaseModel):
     label: str
     architecture: Literal["MoE", "Dense"]
     quantization: str
+    category: Literal["coding", "flagship", "fastest", "low_memory", "batch"] = "coding"
+    est_load_time: str = "~45s"
     est_memory_gib: float
     est_decode_tps: str
     est_prefill_tps: str

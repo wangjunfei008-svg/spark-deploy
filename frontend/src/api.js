@@ -35,6 +35,7 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
   hardware: () => request('/api/hardware'),
+  telemetryHistory: () => request('/api/telemetry/history'),
   dropCaches: () => request('/api/hardware/drop-caches', { method: 'POST' }),
   presets: () => request('/api/presets'),
   checkDeploy: (payload) =>

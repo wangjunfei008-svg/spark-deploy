@@ -169,3 +169,23 @@ def test_sparkctl_cli_commands(isolated_env):
     r4 = runner.invoke(cli_app, ["backup", "create", "--tier", "L1", "--label", "cli-test"])
     assert r4.exit_code == 0
     assert "备份完成" in r4.stdout
+
+
+def test_v02_telemetry_tailscale_and_sm121_flags(isolated_env):
+    _, client, _ = isolated_env
+    hw = client.get("/api/hardware").json()
+    assert hw["network"]["tailscale_active"] is True
+    assert hw["network"]["tailscale_web_url"].startswith("http://100.")
+
+    tel = client.get("/api/telemetry/history").json()
+    assert len(tel["points"]) >= 12
+    assert len(tel["top_processes"]) >= 1
+
+    dep = client.post("/api/deploy", json={"preset_id": "vllm"}).json()
+    compose = dep["compose_yaml"]
+    assert "fastsafetensors" in compose
+    assert "--max-num-seqs" in compose
+    assert "VLLM_ATTENTION_BACKEND: FLASHINFER" in compose
+    assert "VLLM_NVFP4_GEMM_BACKEND: marlin" in compose
+    assert "VLLM_FLASHINFER_MOE_BACKEND: latency" in compose
+

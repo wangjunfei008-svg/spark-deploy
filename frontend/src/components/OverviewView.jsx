@@ -13,8 +13,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api } from '../api';
+import TelemetryPanel from './TelemetryPanel';
 
-export default function OverviewView({ hardware, services, onRefresh, onNavigate, notify }) {
+export default function OverviewView({ hardware, telemetry, services, onRefresh, onNavigate, notify }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [droppingCache, setDroppingCache] = useState(false);
 
@@ -234,24 +235,39 @@ export default function OverviewView({ hardware, services, onRefresh, onNavigate
           </div>
 
           <div className="field">
-            <label>mDNS 主机名 & 高速互联</label>
+            <label>mDNS 主机名 · 高速互联 · Tailscale 远程穿透</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <span className="badge badge-neutral">{network.mdns_host}</span>
               <span className={`badge ${network.connectx7_detected ? 'badge-info' : 'badge-neutral'}`}>
                 ConnectX-7: {network.connectx7_detected ? (network.connectx7_link_up ? '双机链路已通' : '网卡就绪(单机)') : '未检测'}
               </span>
+              <span className={`badge ${network.tailscale_active ? 'badge-ok' : 'badge-neutral'}`}>
+                Tailscale: {network.tailscale_active ? network.tailscale_ip : '未配置'}
+              </span>
             </div>
           </div>
 
-          <div className="field">
-            <label>SSH 常用快捷命令</label>
-            <div className="cmd-bar" style={{ fontSize: 11.5 }}>
-              <span>sparkctl inspect &amp;&amp; sparkctl doctor</span>
-              <button className="btn btn-sm" onClick={() => copyText('cli', 'sparkctl inspect && sparkctl doctor')}>
-                {copiedKey === 'cli' ? <Check size={13} /> : <Copy size={13} />}
-              </button>
+          {network.tailscale_active ? (
+            <div className="field">
+              <label>Tailscale 外网穿透访问（无需公网 IP / 路由器映射）</label>
+              <div className="cmd-bar" style={{ fontSize: 11.5 }}>
+                <span>{network.tailscale_web_url}</span>
+                <button className="btn btn-sm" onClick={() => copyText('ts', network.tailscale_web_url)}>
+                  {copiedKey === 'ts' ? <Check size={13} /> : <Copy size={13} />}
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="field">
+              <label>外网远程穿透提示（可选安装 Tailscale）</label>
+              <div className="cmd-bar" style={{ fontSize: 11.5 }}>
+                <span>curl -fsSL https://tailscale.com/install.sh | sh &amp;&amp; sudo tailscale up</span>
+                <button className="btn btn-sm" onClick={() => copyText('ts-inst', 'curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up')}>
+                  {copiedKey === 'ts-inst' ? <Check size={13} /> : <Copy size={13} />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 10, marginTop: 'auto' }}>
             <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => onNavigate('deploy')}>
@@ -269,6 +285,9 @@ export default function OverviewView({ hardware, services, onRefresh, onNavigate
           </div>
         </section>
       </div>
+
+      {/* 5-Minute Live Telemetry Trends & Per-Process UMA Breakdown */}
+      <TelemetryPanel telemetry={telemetry} />
 
       {/* Storage Volumes & System Summary */}
       <section className="panel">

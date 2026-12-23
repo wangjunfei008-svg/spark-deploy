@@ -50,6 +50,12 @@ def get_hardware() -> dict[str, Any]:
     return profile.model_dump()
 
 
+@router.get("/telemetry/history")
+def get_telemetry_history() -> dict[str, Any]:
+    rt = get_runtime()
+    return rt.telemetry.sample_and_get(allocated_services=rt.deployer.get_allocated_map())
+
+
 @router.post("/hardware/drop-caches")
 def drop_caches() -> dict[str, Any]:
     rt = get_runtime()

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Info,
+  Sparkles,
 } from 'lucide-react';
 import { api } from './api';
 import OverviewView from './components/OverviewView';
@@ -19,6 +20,7 @@ import ServicesView from './components/ServicesView';
 import DoctorView from './components/DoctorView';
 import BackupView from './components/BackupView';
 import SettingsView from './components/SettingsView';
+import FirstRunWizard from './components/FirstRunWizard';
 
 const NAV_ITEMS = [
   { id: 'overview', label: '硬件与概览', subtitle: 'GB10 遥测、128GB UMA 内存与局域网 SSH', icon: LayoutDashboard },
@@ -32,10 +34,12 @@ const NAV_ITEMS = [
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
   const [hardware, setHardware] = useState(null);
+  const [telemetry, setTelemetry] = useState(null);
   const [presets, setPresets] = useState([]);
   const [services, setServices] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [showWizard, setShowWizard] = useState(() => !localStorage.getItem('spark_wizard_done'));
 
   const notify = useCallback((message, type = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -48,8 +52,14 @@ export default function App() {
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [hw, ps, svcs] = await Promise.all([api.hardware(), api.presets(), api.services()]);
+      const [hw, tel, ps, svcs] = await Promise.all([
+        api.hardware(),
+        api.telemetryHistory(),
+        api.presets(),
+        api.services(),
+      ]);
       setHardware(hw);
+      setTelemetry(tel);
       setPresets(ps);
       setServices(svcs);
     } catch (err) {
@@ -58,6 +68,11 @@ export default function App() {
       setRefreshing(false);
     }
   }, [notify]);
+
+  function closeWizard() {
+    localStorage.setItem('spark_wizard_done', '1');
+    setShowWizard(false);
+  }
 
   useEffect(() => {
     refreshAll();
@@ -138,6 +153,9 @@ export default function App() {
                 {hardware.network.lan_ip} · UMA {hardware.memory.used_active_gib.toFixed(1)}/{hardware.memory.total_gib.toFixed(0)}G
               </span>
             )}
+            <button id="btn-open-wizard" className="btn btn-sm" onClick={() => setShowWizard(true)}>
+              <Sparkles size={13} /> 引导向导
+            </button>
             <button id="btn-refresh" className="btn btn-sm" onClick={refreshAll} disabled={refreshing}>
               <RefreshCw size={13} />
               {refreshing ? '刷新中' : '刷新'}
@@ -149,6 +167,7 @@ export default function App() {
           {activeTab === 'overview' && (
             <OverviewView
               hardware={hardware}
+              telemetry={telemetry}
               services={services}
               onRefresh={refreshAll}
               onNavigate={setActiveTab}
@@ -179,6 +198,16 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {showWizard && (
+        <FirstRunWizard
+          hardware={hardware}
+          onClose={closeWizard}
+          onRefresh={refreshAll}
+          onNavigate={setActiveTab}
+          notify={notify}
+        />
+      )}
 
       <div className="toast-stack" aria-live="polite">
         {toasts.map((t) => (

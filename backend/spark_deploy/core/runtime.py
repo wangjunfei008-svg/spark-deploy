@@ -11,6 +11,7 @@ from spark_deploy.core.doctor import BenchmarkRunner, SparkDoctor
 from spark_deploy.core.profiler import HardwareProfiler
 from spark_deploy.core.provider import ProviderManager
 from spark_deploy.core.scheduler import UmaScheduler
+from spark_deploy.core.telemetry import TelemetryStore
 
 
 class SparkRuntime:
@@ -25,6 +26,7 @@ class SparkRuntime:
         self.doctor = SparkDoctor(config, self.providers, self.profiler)
         self.benchmark = BenchmarkRunner(self.providers)
         self.backup = BackupManager(config, self.deployer)
+        self.telemetry = TelemetryStore(self.providers, self.profiler)
 
 
 _runtime_singleton: SparkRuntime | None = None

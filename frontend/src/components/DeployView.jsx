@@ -13,6 +13,7 @@ import { api } from '../api';
 
 export default function DeployView({ presets, hardware, services, onRefresh, onNavigate, notify }) {
   const [selectedId, setSelectedId] = useState('vllm');
+  const [modelCategory, setModelCategory] = useState('all');
   const [configMap, setConfigMap] = useState({});
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [dropCaches, setDropCaches] = useState(true);
@@ -181,49 +182,79 @@ export default function DeployView({ presets, hardware, services, onRefresh, onN
           </ul>
         </div>
 
-        {/* Preset A: MoE Model Selector */}
+        {/* Preset A: MoE Model Selector with Category Filter */}
         {currentPreset.id === 'vllm' && (
           <div style={{ marginBottom: 18 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Cpu size={15} /> 选择推理模型（按 273 GB/s 带宽优选 MoE + NVFP4/FP8）
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+                marginBottom: 10,
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Cpu size={15} /> 选择推理模型（按 273 GB/s 带宽优选 MoE + NVFP4/FP8）
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {[
+                  { id: 'all', label: '全部' },
+                  { id: 'coding', label: '最佳编码' },
+                  { id: 'flagship', label: '旗舰 120B' },
+                  { id: 'fastest', label: '极速轻量' },
+                  { id: 'batch', label: '离线批处理' },
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    className={`btn btn-sm ${modelCategory === cat.id ? 'btn-primary' : ''}`}
+                    onClick={() => setModelCategory(cat.id)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {currentPreset.recommended_models.map((m) => {
-                const selected = currentConfig.model_id === m.id;
-                return (
-                  <div
-                    key={m.id}
-                    className={`model-row ${selected ? 'selected' : ''}`}
-                    onClick={() => updateField('model_id', m.id)}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 13.5 }}>{m.label}</strong>
-                        <span className={`badge ${m.architecture === 'MoE' ? 'badge-ok' : 'badge-warn'}`}>
-                          {m.architecture}
+              {currentPreset.recommended_models
+                .filter((m) => modelCategory === 'all' || m.category === modelCategory)
+                .map((m) => {
+                  const selected = currentConfig.model_id === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`model-row ${selected ? 'selected' : ''}`}
+                      onClick={() => updateField('model_id', m.id)}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13.5 }}>{m.label}</strong>
+                          <span className={`badge ${m.architecture === 'MoE' ? 'badge-ok' : 'badge-warn'}`}>
+                            {m.architecture}
+                          </span>
+                          <span className="badge badge-info">{m.quantization}</span>
+                          {m.recommended && <span className="badge badge-ok">推荐</span>}
+                        </div>
+                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {m.id}
                         </span>
-                        <span className="badge badge-info">{m.quantization}</span>
-                        {m.recommended && <span className="badge badge-ok">推荐</span>}
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.note}</span>
                       </div>
-                      <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {m.id}
-                      </span>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.note}</span>
-                    </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0 }} className="mono">
-                      <div style={{ fontSize: 13, fontWeight: 600, color: m.architecture === 'MoE' ? 'var(--status-ok)' : 'var(--status-warn)' }}>
-                        {m.est_decode_tps}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        Prefill {m.est_prefill_tps}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                        预计 ~{m.est_memory_gib} GiB
+                      <div style={{ textAlign: 'right', flexShrink: 0 }} className="mono">
+                        <div style={{ fontSize: 13, fontWeight: 600, color: m.architecture === 'MoE' ? 'var(--status-ok)' : 'var(--status-warn)' }}>
+                          {m.est_decode_tps}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          Prefill {m.est_prefill_tps} · 加载 {m.est_load_time || '~45s'}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                          预计 ~{m.est_memory_gib} GiB
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           </div>
         )}
