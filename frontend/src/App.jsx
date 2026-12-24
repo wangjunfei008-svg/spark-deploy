@@ -12,10 +12,12 @@ import {
   AlertCircle,
   Info,
   Sparkles,
+  Boxes,
 } from 'lucide-react';
 import { api } from './api';
 import OverviewView from './components/OverviewView';
 import DeployView from './components/DeployView';
+import ModelsRecipesView from './components/ModelsRecipesView';
 import ServicesView from './components/ServicesView';
 import DoctorView from './components/DoctorView';
 import BackupView from './components/BackupView';
@@ -25,6 +27,7 @@ import FirstRunWizard from './components/FirstRunWizard';
 const NAV_ITEMS = [
   { id: 'overview', label: '硬件与概览', subtitle: 'GB10 遥测、128GB UMA 内存与局域网 SSH', icon: LayoutDashboard },
   { id: 'deploy', label: '快速部署', subtitle: 'A(vLLM) / C(PyTorch) / D(ComfyUI) 默认高性能配方', icon: Rocket },
+  { id: 'models', label: '模型与配方', subtitle: '本地磁盘缓存管理与上游社区配方自动同步', icon: Boxes },
   { id: 'services', label: '服务与日志', subtitle: '容器生命周期管理、Compose 预览与实时日志流', icon: Server },
   { id: 'doctor', label: '自检与压测', subtitle: 'Spark Doctor 静默故障排查与 vLLM 吞吐实测', icon: Stethoscope },
   { id: 'backup', label: '备份与恢复', subtitle: 'L1/L2 分层快照、USB/SSH 同步与回滚恢复', icon: Archive },
@@ -179,6 +182,13 @@ export default function App() {
               presets={presets}
               hardware={hardware}
               services={services}
+              onRefresh={refreshAll}
+              onNavigate={setActiveTab}
+              notify={notify}
+            />
+          )}
+          {activeTab === 'models' && (
+            <ModelsRecipesView
               onRefresh={refreshAll}
               onNavigate={setActiveTab}
               notify={notify}

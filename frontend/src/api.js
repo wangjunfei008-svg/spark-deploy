@@ -53,6 +53,12 @@ export const api = {
   doctor: () => request('/api/doctor'),
   benchmark: (payload) =>
     request('/api/benchmark', { method: 'POST', body: JSON.stringify(payload) }),
+  benchmarkHistory: () => request('/api/benchmarks/history'),
+  deleteBenchmark: (id) => request(`/api/benchmarks/${id}`, { method: 'DELETE' }),
+  localModels: () => request('/api/models'),
+  deleteLocalModel: (id) => request(`/api/models/${id}`, { method: 'DELETE' }),
+  recipes: () => request('/api/recipes'),
+  syncRecipes: () => request('/api/recipes/sync', { method: 'POST' }),
   backups: () => request('/api/backups'),
   createBackup: (payload) =>
     request('/api/backups', { method: 'POST', body: JSON.stringify(payload) }),

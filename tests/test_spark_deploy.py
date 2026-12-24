@@ -189,3 +189,59 @@ def test_v02_telemetry_tailscale_and_sm121_flags(isolated_env):
     assert "VLLM_NVFP4_GEMM_BACKEND: marlin" in compose
     assert "VLLM_FLASHINFER_MOE_BACKEND: latency" in compose
 
+
+def test_v03_models_recipes_gateway_drain_and_bench_history(isolated_env):
+    _, client, _ = isolated_env
+
+    # 1. Local models scan & delete
+    models_res = client.get("/api/models")
+    assert models_res.status_code == 200
+    mdata = models_res.json()
+    assert mdata["total_count"] >= 3
+    assert mdata["total_disk_gib"] > 50.0
+    first_id = mdata["models"][0]["id"]
+    del_res = client.delete(f"/api/models/{first_id}")
+    assert del_res.status_code == 200
+    assert client.get("/api/models").json()["total_count"] == mdata["total_count"] - 1
+
+    # 2. Upstream recipes list & offline-safe sync
+    rec_list = client.get("/api/recipes").json()
+    assert rec_list["count"] >= 4
+    sync_res = client.post("/api/recipes/sync?allow_network=false")
+    assert sync_res.status_code == 200
+    assert sync_res.json()["last_synced_at"] is not None
+
+    # 3. Gateway returns 503 when vLLM is not running
+    gw_down = client.get("/api/engine/v1/models")
+    assert gw_down.status_code == 503
+
+    # 4. Deploy vLLM -> load telemetry stamped + gateway active
+    dep_vllm = client.post("/api/deploy", json={"preset_id": "vllm"}).json()
+    assert dep_vllm["service"]["load_time_s"] is not None
+    assert dep_vllm["service"]["memory_delta_gib"] is not None
+    assert "固定网关 (Cursor/IDE)" in dep_vllm["service"]["urls"]
+
+    gw_models = client.get("/api/engine/v1/models")
+    assert gw_models.status_code == 200
+    assert gw_models.json()["object"] == "list"
+
+    gw_chat = client.post(
+        "/api/engine/v1/chat/completions",
+        json={"model": "auto", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert gw_chat.status_code == 200
+    assert "choices" in gw_chat.json()
+
+    # 5. Benchmark persists to history with Markdown report
+    b1 = client.post("/api/benchmark", json={"service_id": "vllm"}).json()
+    assert "DGX Spark Benchmark Report" in b1["markdown_report"]
+    hist = client.get("/api/benchmarks/history").json()
+    assert len(hist) == 1
+    assert hist[0]["id"] == b1["id"]
+
+    # 6. Switch from vLLM to ComfyUI logs UMA memory drain wait
+    sw = client.post("/api/deploy", json={"preset_id": "comfyui", "stop_conflicting": True}).json()
+    assert any("[uma-drain]" in line for line in sw["logs"])
+    assert sw["service"]["load_time_s"] is not None
+
+

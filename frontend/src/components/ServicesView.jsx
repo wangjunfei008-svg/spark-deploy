@@ -139,7 +139,14 @@ export default function ServicesView({ services, onRefresh, notify }) {
                       {svc.status}
                     </span>
                   </td>
-                  <td className="mono">{svc.allocated_memory_gib.toFixed(1)} GiB</td>
+                  <td className="mono">
+                    <div>{svc.allocated_memory_gib.toFixed(1)} GiB</div>
+                    {svc.load_time_s != null && svc.memory_delta_gib != null && (
+                      <div style={{ fontSize: 11, color: 'var(--accent-green-bright)' }}>
+                        loaded in {svc.load_time_s}s · +{svc.memory_delta_gib}G
+                      </div>
+                    )}
+                  </td>
                   <td>
                     {isRunning && Object.keys(svc.urls || {}).length > 0 ? (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

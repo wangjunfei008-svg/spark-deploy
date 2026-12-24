@@ -149,6 +149,8 @@ class ServiceStatus(BaseModel):
     name: str
     status: Literal["not_deployed", "deploying", "running", "stopped", "error"]
     allocated_memory_gib: float = 0.0
+    load_time_s: float | None = None
+    memory_delta_gib: float | None = None
     ports: dict[str, int] = Field(default_factory=dict)
     urls: dict[str, str] = Field(default_factory=dict)
     config: dict[str, Any] = Field(default_factory=dict)
@@ -156,6 +158,33 @@ class ServiceStatus(BaseModel):
     deployed_at: str | None = None
     containers: list[dict[str, Any]] = Field(default_factory=list)
     last_error: str | None = None
+
+
+class LocalModelItem(BaseModel):
+    id: str
+    model_id: str
+    source: Literal["huggingface", "modelscope", "local_dir"]
+    path: str
+    size_gib: float
+    modified_at: str
+    quantization: str = "auto"
+    fits_in_uma: bool = True
+    is_mock: bool = False
+
+
+class CommunityRecipe(BaseModel):
+    id: str
+    name: str
+    repo: str
+    engine: Literal["vllm", "sglang", "comfyui", "pytorch"] = "vllm"
+    model_id: str
+    quantization: str
+    est_memory_gib: float
+    est_decode_tps: str
+    tags: list[str] = Field(default_factory=list)
+    is_new: bool = False
+    description: str = ""
+    config_overrides: dict[str, Any] = Field(default_factory=dict)
 
 
 class DoctorCheckItem(BaseModel):
@@ -182,9 +211,14 @@ class BenchmarkRequest(BaseModel):
 
 
 class BenchmarkResult(BaseModel):
+    id: str = ""
     timestamp: str
     service_id: str
     model: str
+    engine_version: str = "vLLM (NGC 26.01 SM_121)"
+    hardware_summary: str = "NVIDIA GB10 · 128GB UMA"
+    prompt_tokens: int = 512
+    output_tokens: int = 128
     ttft_ms: float
     decode_tps: float
     prefill_tps: float
@@ -192,6 +226,7 @@ class BenchmarkResult(BaseModel):
     peak_memory_gib: float
     mode: Literal["live", "simulated"]
     note: str = ""
+    markdown_report: str = ""
 
 
 class BackupCreateRequest(BaseModel):

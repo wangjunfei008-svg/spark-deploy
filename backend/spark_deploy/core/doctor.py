@@ -200,29 +200,87 @@ class SparkDoctor:
 
 
 class BenchmarkRunner:
-    """Runs a quick latency & throughput benchmark against deployed vLLM service."""
+    """Runs quick latency/throughput benchmarks, persists history, and exports shareable Markdown reports."""
 
-    def __init__(self, providers: ProviderManager) -> None:
+    def __init__(self, config: SparkConfig, providers: ProviderManager, profiler: HardwareProfiler) -> None:
+        self.config = config
         self.providers = providers
+        self.profiler = profiler
+        self.history_file = self.config.base_dir / "benchmarks.json"
+
+    def _load_history(self) -> list[BenchmarkResult]:
+        if not self.history_file.exists():
+            return []
+        try:
+            import json
+
+            raw = json.loads(self.history_file.read_text(encoding="utf-8"))
+            return [BenchmarkResult(**item) for item in raw]
+        except Exception:
+            return []
+
+    def _save_history(self, items: list[BenchmarkResult]) -> None:
+        import json
+
+        self.history_file.write_text(
+            json.dumps([i.model_dump() for i in items[:50]], indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def list_history(self) -> list[BenchmarkResult]:
+        items = self._load_history()
+        items.sort(key=lambda x: x.timestamp, reverse=True)
+        return items
+
+    def delete_history(self, bench_id: str) -> bool:
+        items = self._load_history()
+        kept = [i for i in items if i.id != bench_id]
+        if len(kept) == len(items):
+            return False
+        self._save_history(kept)
+        return True
+
+    def _format_markdown_report(self, res: BenchmarkResult) -> str:
+        return (
+            f"### DGX Spark Benchmark Report (`{res.model}`)\n"
+            f"- **Hardware**: {res.hardware_summary}\n"
+            f"- **Engine**: {res.engine_version} ({res.mode})\n"
+            f"- **Workload**: prompt `{res.prompt_tokens}` tok → output `{res.output_tokens}` tok\n"
+            f"- **TTFT**: `{res.ttft_ms:.1f} ms`\n"
+            f"- **Decode**: `{res.decode_tps:.1f} tok/s`\n"
+            f"- **Prefill**: `{res.prefill_tps:.0f} tok/s`\n"
+            f"- **Peak UMA Memory**: `{res.peak_memory_gib:.1f} GiB` | **Total Time**: `{res.total_time_s:.2f}s`\n"
+            f"- **Timestamp**: {res.timestamp}\n"
+            f"- **Note**: {res.note}\n"
+        )
 
     def run_vllm_benchmark(self, req: BenchmarkRequest, service: ServiceStatus) -> BenchmarkResult:
         if service.status != "running":
             raise ValueError("vLLM 服务当前未运行，请先启动 vLLM 推理栈后再执行性能测试。")
 
         provider = self.providers.get_provider()
+        profile = self.profiler.inspect(allocated_services={service.id: service.allocated_memory_gib})
         model_id = str(service.config.get("model_id", "Qwen/Qwen3-Coder-30B-A3B-Instruct-FP8"))
+        engine_ver = str(service.config.get("vllm_image", "nvcr.io/nvidia/vllm:26.01-py3"))
+        hw_summary = f"{profile.gpu.name} ({profile.gpu.compute_capability}, CUDA {profile.gpu.cuda_version}, {profile.memory.total_gib:.1f} GiB UMA)"
+        bench_id = f"bench-{int(time.time() * 1000)}"
 
         if provider.mode == "mock":
-            # Realistic DGX Spark GB10 (273 GB/s) benchmark model
             is_dense_70b = "70B" in model_id.upper() and "A" not in model_id.upper().split("70B")[-1]
             is_moe_120b = "120B" in model_id.upper() or "122B" in model_id.upper()
             is_small_20b = "20B" in model_id.upper()
+            is_qwen4 = "QWEN4" in model_id.upper()
 
             if is_dense_70b:
                 decode_tps = 4.2
                 prefill_tps = 1120.0
                 ttft_ms = round((req.prompt_tokens / prefill_tps) * 1000 + 85.0, 1)
                 note = "Dense 70B 受限于 273 GB/s 物理内存带宽，Decode 较慢但 Prefill 依然强劲。"
+            elif is_qwen4:
+                decode_tps = 61.4
+                prefill_tps = 2040.0
+                ttft_ms = round((req.prompt_tokens / prefill_tps) * 1000 + 34.0, 1)
+                note = "Qwen4 MoE + NVFP4 在 GB10 SM_121 上表现极佳，兼顾超高速与低显存占用。"
             elif is_moe_120b:
                 decode_tps = 49.6
                 prefill_tps = 1680.0
@@ -239,7 +297,6 @@ class BenchmarkRunner:
                 ttft_ms = round((req.prompt_tokens / prefill_tps) * 1000 + 41.0, 1)
                 note = "MoE Coding 模型达到 DGX Spark 理想交互吞吐。"
 
-            # Penalize if mock stuck clock is injected
             if getattr(provider, "faults", {}).get("stuck_clock"):
                 decode_tps = round(decode_tps * 0.28, 1)
                 prefill_tps = round(prefill_tps * 0.25, 1)
@@ -247,10 +304,15 @@ class BenchmarkRunner:
                 note = "警告：检测到 GPU 锁频（615 MHz），吞吐量暴跌至正常的 ~28%，请执行冷重启！"
 
             total_s = round((ttft_ms / 1000.0) + (req.output_tokens / decode_tps), 2)
-            return BenchmarkResult(
+            res = BenchmarkResult(
+                id=bench_id,
                 timestamp=now_iso(),
                 service_id=req.service_id,
                 model=model_id,
+                engine_version=engine_ver,
+                hardware_summary=hw_summary,
+                prompt_tokens=req.prompt_tokens,
+                output_tokens=req.output_tokens,
                 ttft_ms=ttft_ms,
                 decode_tps=decode_tps,
                 prefill_tps=prefill_tps,
@@ -259,11 +321,16 @@ class BenchmarkRunner:
                 mode="simulated",
                 note=note,
             )
+            res.markdown_report = self._format_markdown_report(res)
+            history = self._load_history()
+            history.insert(0, res)
+            self._save_history(history)
+            return res
 
         # Live OpenAI-compatible vLLM benchmark
         port = service.ports.get("vllm", 8000)
         url = f"http://127.0.0.1:{port}/v1/chat/completions"
-        prompt_text = ("Summarize the benefits of unified memory for MoE inference. " * max(1, req.prompt_tokens // 12))
+        prompt_text = "Summarize the benefits of unified memory for MoE inference. " * max(1, req.prompt_tokens // 12)
         payload: dict[str, Any] = {
             "model": model_id,
             "messages": [{"role": "user", "content": prompt_text}],
@@ -292,10 +359,15 @@ class BenchmarkRunner:
         ttft_s = (first_token_t - t0) if first_token_t else (t_end - t0)
         gen_s = max(0.05, t_end - (first_token_t or t0))
         tokens_est = max(1, chunks)
-        return BenchmarkResult(
+        res = BenchmarkResult(
+            id=bench_id,
             timestamp=now_iso(),
             service_id=req.service_id,
             model=model_id,
+            engine_version=engine_ver,
+            hardware_summary=hw_summary,
+            prompt_tokens=req.prompt_tokens,
+            output_tokens=req.output_tokens,
             ttft_ms=round(ttft_s * 1000, 1),
             decode_tps=round(tokens_est / gen_s, 1),
             prefill_tps=round(req.prompt_tokens / max(0.05, ttft_s), 1),
@@ -304,3 +376,8 @@ class BenchmarkRunner:
             mode="live",
             note="已向本地 vLLM OpenAI 流式接口完成真实压测。",
         )
+        res.markdown_report = self._format_markdown_report(res)
+        history = self._load_history()
+        history.insert(0, res)
+        self._save_history(history)
+        return res

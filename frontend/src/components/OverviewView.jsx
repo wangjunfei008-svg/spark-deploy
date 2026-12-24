@@ -269,6 +269,16 @@ export default function OverviewView({ hardware, telemetry, services, onRefresh,
             </div>
           )}
 
+          <div className="field">
+            <label>固定 OpenAI 兼容网关（Cursor / Continue 永久配置，换模型免改地址）</label>
+            <div className="cmd-bar" style={{ fontSize: 11.5 }}>
+              <span>{network.web_url}/api/engine/v1</span>
+              <button className="btn btn-sm" onClick={() => copyText('gw', `${network.web_url}/api/engine/v1`)}>
+                {copiedKey === 'gw' ? <Check size={13} /> : <Copy size={13} />}
+              </button>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', gap: 10, marginTop: 'auto' }}>
             <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => onNavigate('deploy')}>
               前往快速部署 (A/C/D)
@@ -383,6 +393,11 @@ export default function OverviewView({ hardware, telemetry, services, onRefresh,
               </div>
               <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 UMA 分配: {svc.allocated_memory_gib.toFixed(1)} GiB
+                {svc.load_time_s != null && svc.memory_delta_gib != null && (
+                  <span style={{ color: 'var(--accent-green-bright)', marginLeft: 8 }}>
+                    · loaded in {svc.load_time_s}s (+{svc.memory_delta_gib}G)
+                  </span>
+                )}
               </div>
               {Object.keys(svc.urls || {}).length > 0 && svc.status === 'running' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>

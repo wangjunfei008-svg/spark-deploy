@@ -8,8 +8,10 @@ from spark_deploy.config import SparkConfig, get_config, reset_config
 from spark_deploy.core.backup import BackupManager
 from spark_deploy.core.deployer import DeployManager
 from spark_deploy.core.doctor import BenchmarkRunner, SparkDoctor
+from spark_deploy.core.models_manager import LocalModelManager
 from spark_deploy.core.profiler import HardwareProfiler
 from spark_deploy.core.provider import ProviderManager
+from spark_deploy.core.registry import RecipeRegistry
 from spark_deploy.core.scheduler import UmaScheduler
 from spark_deploy.core.telemetry import TelemetryStore
 
@@ -24,9 +26,11 @@ class SparkRuntime:
         self.scheduler = UmaScheduler(config)
         self.deployer = DeployManager(config, self.providers, self.profiler, self.scheduler)
         self.doctor = SparkDoctor(config, self.providers, self.profiler)
-        self.benchmark = BenchmarkRunner(self.providers)
+        self.benchmark = BenchmarkRunner(config, self.providers, self.profiler)
         self.backup = BackupManager(config, self.deployer)
         self.telemetry = TelemetryStore(self.providers, self.profiler)
+        self.models = LocalModelManager(config, self.providers, self.profiler)
+        self.registry = RecipeRegistry(config)
 
 
 _runtime_singleton: SparkRuntime | None = None

@@ -237,6 +237,40 @@ def benchmark(
     )
 
 
+@app.command()
+def models() -> None:
+    """扫描本地模型缓存与真实磁盘占用。"""
+    rt = get_runtime()
+    data = rt.models.scan_models(allocated_services=rt.deployer.get_allocated_map())
+    table = Table(title=f"本地模型缓存 (共 {data['total_count']} 个 · 占用 {data['total_disk_gib']:.2f} GiB)", box=box.ROUNDED)
+    table.add_column("ID", style="dim")
+    table.add_column("模型名称", style="cyan")
+    table.add_column("来源")
+    table.add_column("量化")
+    table.add_column("磁盘占用", justify="right")
+    table.add_column("UMA 适配")
+    for m in data["models"]:
+        fit = "[green]可装入[/]" if m["fits_in_uma"] else "[red]超出预算[/]"
+        table.add_row(m["id"], m["model_id"], m["source"], m["quantization"], f"{m['size_gib']:.2f} GiB", fit)
+    console.print(table)
+
+
+@app.command()
+def recipes(sync: bool = typer.Option(False, "--sync", help="从上游 GitHub 仓库同步最新 DGX Spark 社区配方")) -> None:
+    """查看或同步 DGX Spark 社区验证推理配方库。"""
+    rt = get_runtime()
+    data = rt.registry.sync(allow_network=True) if sync else rt.registry.list_recipes()
+    table = Table(title=f"社区配方库 ({data['count']} 项 · 新增 {data['new_count']} 项)", box=box.ROUNDED)
+    table.add_column("名称", style="bold")
+    table.add_column("模型 ID", style="cyan")
+    table.add_column("来源仓库")
+    table.add_column("预计速度", justify="right")
+    for r in data["recipes"]:
+        badge = "✨ " if r["is_new"] else ""
+        table.add_row(f"{badge}{r['name']}", r["model_id"], r["repo"], r["est_decode_tps"])
+    console.print(table)
+
+
 @backup_app.command("create")
 def backup_create(
     tier: Literal["L1", "L2"] = typer.Option("L1", "--tier", help="L1 轻量核心快照 / L2 完整冷备"),

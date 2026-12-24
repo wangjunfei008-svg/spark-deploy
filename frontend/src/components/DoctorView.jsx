@@ -7,6 +7,8 @@ import {
   XCircle,
   RefreshCw,
   Bug,
+  Copy,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -17,6 +19,8 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
   const [promptTokens, setPromptTokens] = useState(512);
   const [outputTokens, setOutputTokens] = useState(128);
   const [benchResult, setBenchResult] = useState(null);
+  const [benchHistory, setBenchHistory] = useState([]);
+  const [compareIds, setCompareIds] = useState([]);
   const [runningBench, setRunningBench] = useState(false);
 
   const [mockFaults, setMockFaults] = useState(null);
@@ -35,6 +39,15 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
     }
   }
 
+  async function loadHistory() {
+    try {
+      const list = await api.benchmarkHistory();
+      setBenchHistory(list);
+    } catch {
+      // ignore
+    }
+  }
+
   async function loadFaults() {
     try {
       const res = await api.getMockFaults();
@@ -46,6 +59,7 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
 
   useEffect(() => {
     runDoctor();
+    loadHistory();
     loadFaults();
   }, []);
 
@@ -72,13 +86,45 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
         output_tokens: Number(outputTokens),
       });
       setBenchResult(res);
-      notify('vLLM 轻量压测完成', 'ok');
+      await loadHistory();
+      notify('vLLM 轻量压测完成并已保存至历史记录', 'ok');
     } catch (err) {
       notify(err.message, 'error');
     } finally {
       setRunningBench(false);
     }
   }
+
+  async function copyMarkdown(md) {
+    try {
+      await navigator.clipboard.writeText(md);
+      notify('已复制 Markdown 性能战报到剪贴板', 'ok');
+    } catch {
+      notify('浏览器未授予剪贴板权限', 'info');
+    }
+  }
+
+  async function handleDeleteBench(id) {
+    try {
+      await api.deleteBenchmark(id);
+      setCompareIds((prev) => prev.filter((x) => x !== id));
+      await loadHistory();
+    } catch (err) {
+      notify(err.message, 'error');
+    }
+  }
+
+  function toggleCompare(id) {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  }
+
+  const comparedRuns = compareIds
+    .map((id) => benchHistory.find((b) => b.id === id))
+    .filter(Boolean);
 
   return (
     <>
@@ -165,14 +211,14 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
         )}
       </section>
 
-      {/* Lightweight vLLM Benchmark */}
+      {/* Lightweight vLLM Benchmark & History */}
       <section className="panel">
         <div className="panel-header">
           <div>
             <h3 className="panel-title">
-              <Gauge size={16} /> vLLM 轻量性能压测（TTFT &amp; Tokens/s）
+              <Gauge size={16} /> vLLM 轻量性能压测与历史对比（TTFT &amp; Tokens/s）
             </h3>
-            <p className="panel-subtitle">实测当前部署模型在 DGX Spark 上的首字延迟与真实生成吞吐</p>
+            <p className="panel-subtitle">自动持久化历史记录，支持勾选两条压测并排对比，或一键复制 Markdown 社区战报</p>
           </div>
           <span className={`badge ${vllmSvc?.status === 'running' ? 'badge-ok' : 'badge-neutral'}`}>
             vLLM: {vllmSvc?.status || 'not_deployed'}
@@ -209,6 +255,11 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
             <Gauge size={15} />
             {runningBench ? '正在压测...' : '开始轻量压测'}
           </button>
+          {benchResult?.markdown_report && (
+            <button className="btn" onClick={() => copyMarkdown(benchResult.markdown_report)}>
+              <Copy size={14} /> 复制 Markdown 战报
+            </button>
+          )}
           {vllmSvc?.status !== 'running' && (
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               需先在部署中心启动 [A] vLLM 推理栈
@@ -217,7 +268,7 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
         </div>
 
         {benchResult && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
             <div className="grid-4">
               <div className="metric-card" style={{ background: 'var(--bg-terminal)' }}>
                 <div className="metric-label">首字延迟 (TTFT)</div>
@@ -246,6 +297,100 @@ export default function DoctorView({ hardware, services, onRefresh, notify }) {
               </span>
             </div>
           </div>
+        )}
+
+        {/* Side-by-side comparison box */}
+        {comparedRuns.length === 2 && (
+          <div
+            style={{
+              background: 'var(--bg-terminal)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '14px 16px',
+              marginBottom: 16,
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent-green-bright)', marginBottom: 10 }}>
+              双压测对比（A vs B）
+            </div>
+            <div className="grid-3 mono" style={{ fontSize: 12.5 }}>
+              <div>
+                <div style={{ color: 'var(--text-muted)' }}>Decode 速度</div>
+                <div>
+                  {comparedRuns[0].decode_tps} vs {comparedRuns[1].decode_tps} tok/s (
+                  {(comparedRuns[0].decode_tps - comparedRuns[1].decode_tps) >= 0 ? '+' : ''}
+                  {(comparedRuns[0].decode_tps - comparedRuns[1].decode_tps).toFixed(1)})
+                </div>
+              </div>
+              <div>
+                <div style={{ color: 'var(--text-muted)' }}>Prefill 速度</div>
+                <div>
+                  {comparedRuns[0].prefill_tps.toFixed(0)} vs {comparedRuns[1].prefill_tps.toFixed(0)} tok/s
+                </div>
+              </div>
+              <div>
+                <div style={{ color: 'var(--text-muted)' }}>首字延迟 (TTFT)</div>
+                <div>
+                  {comparedRuns[0].ttft_ms} ms vs {comparedRuns[1].ttft_ms} ms
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* History Table */}
+        {benchHistory.length > 0 && (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: 42 }}>对比</th>
+                <th>模型 &amp; 时间</th>
+                <th>Decode</th>
+                <th>Prefill</th>
+                <th>TTFT</th>
+                <th style={{ textAlign: 'right' }}>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {benchHistory.slice(0, 10).map((b) => (
+                <tr key={b.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={compareIds.includes(b.id)}
+                      onChange={() => toggleCompare(b.id)}
+                      aria-label={`选择对比 ${b.model}`}
+                    />
+                  </td>
+                  <td>
+                    <div className="mono" style={{ fontWeight: 600, fontSize: 12 }}>{b.model}</div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {b.timestamp.replace('T', ' ').slice(0, 19)} · {b.prompt_tokens}→{b.output_tokens} tok
+                    </div>
+                  </td>
+                  <td className="mono" style={{ color: 'var(--accent-green-bright)', fontWeight: 600 }}>
+                    {b.decode_tps.toFixed(1)} tok/s
+                  </td>
+                  <td className="mono">{b.prefill_tps.toFixed(0)} tok/s</td>
+                  <td className="mono">{b.ttft_ms.toFixed(1)} ms</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <button
+                        className="btn btn-sm"
+                        title="复制 Markdown 战报"
+                        onClick={() => copyMarkdown(b.markdown_report)}
+                      >
+                        <Copy size={12} /> 战报
+                      </button>
+                      <button className="btn btn-sm btn-danger" onClick={() => handleDeleteBench(b.id)}>
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 
